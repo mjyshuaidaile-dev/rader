@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>雷达信号3D可视化系统</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: #fff;
+            overflow: hidden;
+        }
+        
+        #container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+        }
+        
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 10px;
+            min-width: 300px;
+            backdrop-filter: blur(10px);
+        }
+        
+        #info {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 10px;
+            min-width: 250px;
+            backdrop-filter: blur(10px);
+        }
+        
+        #timeline {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 10px;
+            width: 80%;
+            backdrop-filter: blur(10px);
+        }
+        
+        h2 {
+            margin-bottom: 15px;
+            font-size: 18px;
+            border-bottom: 2px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        
+        .control-group {
+            margin-bottom: 15px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 14px;
+        }
+        
+        input[type="range"] {
+            width: 100%;
+            margin: 5px 0;
+        }
+        
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            margin: 5px;
+            transition: background 0.3s;
+        }
+        
+        button:hover {
+            background: #45a049;
+        }
+        
+        button:active {
+            background: #3d8b40;
+        }
+        
+        .info-item {
+            margin: 10px 0;
+            font-size: 14px;
+        }
+        
+        .info-value {
+            color: #4CAF50;
+            font-weight: bold;
+        }
+        
+        #fps-counter {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .slider-value {
+            min-width: 50px;
+            text-align: right;
+            color: #4CAF50;
+        }
+        
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 40px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 1000;
+        }
+        
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid #4CAF50;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="canvas-container"></div>
+        
+        <div id="loading">
+            <div class="spinner"></div>
+            <div>加载中...</div>
+        </div>
+        
+        <div id="fps-counter">FPS: <span id="fps-value">0</span></div>
+        
+        <div id="controls">
+            <h2>🎛️ 控制面板</h2>
+            
+            <div class="control-group">
+                <label>视图模式:</label>
+                <button onclick="setViewMode('surface')">表面图</button>
+                <button onclick="setViewMode('points')">点云</button>
+                <button onclick="setViewMode('wireframe')">线框</button>
+            </div>
+            
+            <div class="control-group">
+                <label>高度缩放:</label>
+                <div class="slider-container">
+                    <input type="range" id="heightScale" min="1" max="100" value="50" 
+                           oninput="updateHeightScale(this.value)">
+                    <span class="slider-value" id="heightScaleValue">50</span>
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <label>透明度:</label>
+                <div class="slider-container">
+                    <input type="range" id="opacity" min="0" max="100" value="90" 
+                           oninput="updateOpacity(this.value)">
+                    <span class="slider-value" id="opacityValue">90%</span>
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <label>旋转速度:</label>
+                <div class="slider-container">
+                    <input type="range" id="rotationSpeed" min="0" max="100" value="20" 
+                           oninput="updateRotationSpeed(this.value)">
+                    <span class="slider-value" id="rotationSpeedValue">20</span>
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <button onclick="toggleAutoRotate()">自动旋转</button>
+                <button onclick="resetCamera()">重置视角</button>
+                <button onclick="toggleGrid()">显示/隐藏网格</button>
+            </div>
+        </div>
+        
+        <div id="info">
+            <h2>📊 信息面板</h2>
+            <div class="info-item">
+                当前帧: <span class="info-value" id="currentFrame">0</span> / 
+                <span id="totalFrames">0</span>
+            </div>
+            <div class="info-item">
+                时间: <span class="info-value" id="currentTime">T+0h</span>
+            </div>
+            <div class="info-item">
+                最大强度: <span class="info-value" id="maxIntensity">0.00</span>
+            </div>
+            <div class="info-item">
+                平均强度: <span class="info-value" id="avgIntensity">0.00</span>
+            </div>
+            <div class="info-item">
+                分辨率: <span class="info-value" id="resolution">128x128</span>
+            </div>
+        </div>
+        
+        <div id="timeline">
+            <h2>⏱️ 时间轴控制</h2>
+            <div class="control-group">
+                <input type="range" id="timeSlider" min="0" max="100" value="0" 
+                       style="width: 100%;" oninput="updateFrame(this.value)">
+            </div>
+            <div style="text-align: center; margin-top: 10px;">
+                <button onclick="playAnimation()">▶️ 播放</button>
+                <button onclick="pauseAnimation()">⏸️ 暂停</button>
+                <button onclick="stopAnimation()">⏹️ 停止</button>
+                <button onclick="prevFrame()">⏮️ 上一帧</button>
+                <button onclick="nextFrame()">⏭️ 下一帧</button>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <script>
+        // 全局变量
+        let scene, camera, renderer, controls;
+        let radarMesh, gridHelper;
+        let radarData = [];
+        let currentFrameIndex = 0;
+        let isPlaying = false;
+        let animationId = null;
+        let autoRotate = false;
+        let viewMode = 'surface';
+        let heightScale = 50;
+        let opacity = 0.9;
+        let rotationSpeed = 0.002;
+        
+        // FPS计数器
+        let lastTime = performance.now();
+        let frames = 0;
+        let fps = 0;
+        
+        // 初始化场景
+        function init() {
+            const container = document.getElementById('canvas-container');
+            
+            // 创建场景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a0a);
+            scene.fog = new THREE.Fog(0x0a0a0a, 200, 1000);
+            
+            // 创建相机
+            camera = new THREE.PerspectiveCamera(
+                60,
+                window.innerWidth / window.innerHeight,
+                0.1,
+                2000
+            );
+            camera.position.set(200, 150, 200);
+            camera.lookAt(0, 0, 0);
+            
+            // 创建渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(renderer.domElement);
+            
+            // 添加控制器
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 50;
+            controls.maxDistance = 500;
+            
+            // 添加光源
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(100, 200, 100);
+            scene.add(directionalLight);
+            
+            // 添加网格
+            gridHelper = new THREE.GridHelper(200, 20, 0x444444, 0x222222);
+            scene.add(gridHelper);
+            
+            // 生成模拟数据
+            generateSimulatedData();
+            
+            // 创建雷达网格
+            createRadarMesh();
+            
+            // 隐藏加载界面
+            document.getElementById('loading').style.display = 'none';
+            
+            // 开始动画循环
+            animate();
+            
+            // 窗口大小调整
+            window.addEventListener('resize', onWindowResize);
+        }
+        
+        // 生成模拟雷达数据
+        function generateSimulatedData() {
+            const numFrames = 30;
+            const size = 128;
+            
+            for (let t = 0; t < numFrames; t++) {
+                const frame = [];
+                for (let i = 0; i < size; i++) {
+                    const row = [];
+                    for (let j = 0; j < size; j++) {
+                        // 生成模拟雷达回波
+                        const x = (i - size/2) / size * 4;
+                        const y = (j - size/2) / size * 4;
+                        const r = Math.sqrt(x*x + y*y);
+                        const value = Math.exp(-r*r/2) * (0.5 + 0.5 * Math.sin(t * 0.2 + r * 2));
+                        row.push(Math.max(0, Math.min(1, value)));
+                    }
+                    frame.push(row);
+                }
+                radarData.push(frame);
+            }
+            
+            document.getElementById('totalFrames').textContent = numFrames;
+            document.getElementById('timeSlider').max = numFrames - 1;
+        }
+        
+        // 创建雷达网格
+        function createRadarMesh() {
+            const size = radarData[0].length;
+            const geometry = new THREE.PlaneGeometry(200, 200, size - 1, size - 1);
+            
+            // 创建材质
+            const material = new THREE.MeshPhongMaterial({
+                vertexColors: true,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: opacity,
+                shininess: 30
+            });
+            
+            radarMesh = new THREE.Mesh(geometry, material);
+            radarMesh.rotation.x = -Math.PI / 2;
+            scene.add(radarMesh);
+            
+            updateRadarMesh(0);
+        }
+        
+        // 更新雷达网格
+        function updateRadarMesh(frameIndex) {
+            if (!radarData[frameIndex]) return;
+            
+            const data = radarData[frameIndex];
+            const size = data.length;
+            const positions = radarMesh.geometry.attributes.position;
+            const colors = [];
+            
+            let maxValue = 0;
+            let sumValue = 0;
+            let count = 0;
+            
+            for (let i = 0; i < size; i++) {
+                for (let j = 0; j < size; j++) {
+                    const index = i * size + j;
+                    const value = data[i][j];
+                    
+                    // 更新高度
+                    positions.setZ(index, value * heightScale);
+                    
+                    // 更新颜色（雷达配色）
+                    const color = getRadarColor(value);
+                    colors.push(color.r, color.g, color.b);
+                    
+                    maxValue = Math.max(maxValue, value);
+                    sumValue += value;
+                    count++;
+                }
+            }
+            
+            positions.needsUpdate = true;
+            radarMesh.geometry.setAttribute('color', 
+                new THREE.Float32BufferAttribute(colors, 3));
+            
+            // 更新信息面板
+            document.getElementById('currentFrame').textContent = frameIndex + 1;
+            document.getElementById('currentTime').textContent = `T+${frameIndex}h`;
+            document.getElementById('maxIntensity').textContent = maxValue.toFixed(2);
+            document.getElementById('avgIntensity').textContent = (sumValue / count).toFixed(2);
+        }
+        
+        // 雷达配色方案
+        function getRadarColor(value) {
+            const colors = [
+                { pos: 0.0, color: new THREE.Color(0xffffff) },
+                { pos: 0.2, color: new THREE.Color(0x00ffff) },
+                { pos: 0.4, color: new THREE.Color(0x0000ff) },
+                { pos: 0.6, color: new THREE.Color(0x00ff00) },
+                { pos: 0.8, color: new THREE.Color(0xffff00) },
+                { pos: 1.0, color: new THREE.Color(0xff0000) }
+            ];
+            
+            for (let i = 0; i < colors.length - 1; i++) {
+                if (value >= colors[i].pos && value <= colors[i + 1].pos) {
+                    const t = (value - colors[i].pos) / (colors[i + 1].pos - colors[i].pos);
+                    return colors[i].color.clone().lerp(colors[i + 1].color, t);
+                }
+            }
+            
+            return colors[colors.length - 1].color;
+        }
+        
+        // 动画循环
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // 更新FPS
+            frames++;
+            const currentTime = performance.now();
+            if (currentTime >= lastTime + 1000) {
+                fps = Math.round((frames * 1000) / (currentTime - lastTime));
+                document.getElementById('fps-value').textContent = fps;
+                frames = 0;
+                lastTime = currentTime;
+            }
+            
+            // 自动旋转
+            if (autoRotate) {
+                radarMesh.rotation.z += rotationSpeed;
+            }
+            
+            // 播放动画
+            if (isPlaying) {
+                currentFrameIndex = (currentFrameIndex + 1) % radarData.length;
+                updateRadarMesh(currentFrameIndex);
+                document.getElementById('timeSlider').value = currentFrameIndex;
+            }
+            
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        
+        // 控制函数
+        function setViewMode(mode) {
+            viewMode = mode;
+            if (mode === 'wireframe') {
+                radarMesh.material.wireframe = true;
+            } else if (mode === 'points') {
+                // 转换为点云（简化实现）
+                radarMesh.material.wireframe = false;
+            } else {
+                radarMesh.material.wireframe = false;
+            }
+        }
+        
+        function updateHeightScale(value) {
+            heightScale = parseFloat(value);
+            document.getElementById('heightScaleValue').textContent = value;
+            updateRadarMesh(currentFrameIndex);
+        }
+        
+        function updateOpacity(value) {
+            opacity = value / 100;
+            document.getElementById('opacityValue').textContent = value + '%';
+            radarMesh.material.opacity = opacity;
+        }
+        
+        function updateRotationSpeed(value) {
+            rotationSpeed = value / 10000;
+            document.getElementById('rotationSpeedValue').textContent = value;
+        }
+        
+        function toggleAutoRotate() {
+            autoRotate = !autoRotate;
+        }
+        
+        function resetCamera() {
+            camera.position.set(200, 150, 200);
+            camera.lookAt(0, 0, 0);
+            controls.reset();
+        }
+        
+        function toggleGrid() {
+            gridHelper.visible = !gridHelper.visible;
+        }
+        
+        function updateFrame(value) {
+            currentFrameIndex = parseInt(value);
+            updateRadarMesh(currentFrameIndex);
+        }
+        
+        function playAnimation() {
+            isPlaying = true;
+        }
+        
+        function pauseAnimation() {
+            isPlaying = false;
+        }
+        
+        function stopAnimation() {
+            isPlaying = false;
+            currentFrameIndex = 0;
+            updateRadarMesh(0);
+            document.getElementById('timeSlider').value = 0;
+        }
+        
+        function prevFrame() {
+            currentFrameIndex = Math.max(0, currentFrameIndex - 1);
+            updateRadarMesh(currentFrameIndex);
+            document.getElementById('timeSlider').value = currentFrameIndex;
+        }
+        
+        function nextFrame() {
+            currentFrameIndex = Math.min(radarData.length - 1, currentFrameIndex + 1);
+            updateRadarMesh(currentFrameIndex);
+            document.getElementById('timeSlider').value = currentFrameIndex;
+        }
+        
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        // 启动
+        init();
+    </script>
+</body>
+</html>
